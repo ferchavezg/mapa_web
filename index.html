@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title>Infraestructura carretera y crecimiento económico en México: análisis de ruta</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/multi-style-layer.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="data/DensidaddeUnidadesEconmicas_1.js"></script>
+        <script src="data/DensidadCarretera_2.js"></script>
+        <script src="data/Ruta_4.js"></script>
+        <script src="data/PuntodeOrigen_5.js"></script>
+        <script src="data/PuntosdeDestino_6.js"></script>
+        <script src="data/RedNacionaldeCaminos_7.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/tomchadwin/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var title = new L.Control({'position':'topright'});
+        title.onAdd = function (map) {
+            this._div = L.DomUtil.create('div', 'info');
+            this.update();
+            return this._div;
+        };
+        title.update = function () {
+            this._div.innerHTML = '<h2>Infraestructura carretera y crecimiento económico en México: análisis de ruta</h2>';
+        };
+        title.addTo(map);
+        var abstract = new L.Control({'position':'bottomleft'});
+        abstract.onAdd = function (map) {
+            this._div = L.DomUtil.create('div',
+            'leaflet-control abstract');
+            this._div.id = 'abstract'
+
+                abstract.show();
+                return this._div;
+            };
+            abstract.show = function () {
+                this._div.classList.remove("abstract");
+                this._div.classList.add("abstractUncollapsed");
+                this._div.innerHTML = 'Se analiza a nivel municipal la densidad de unidades económicas y la densidad de carreteras. Además, se evalua la aptitude del territorio y se proponen rutas para conectar un punto de origen con 3 puntos de destino en Aguascalientes.';
+        };
+        abstract.addTo(map);
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_esriterrain_0');
+        map.getPane('pane_esriterrain_0').style.zIndex = 400;
+        var layer_esriterrain_0 = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}', {
+            pane: 'pane_esriterrain_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 18
+        });
+        layer_esriterrain_0;
+        map.addLayer(layer_esriterrain_0);
+        function pop_DensidaddeUnidadesEconmicas_1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">Nombre</th>\
+                        <td>' + (feature.properties['NOMGEO'] !== null ? autolinker.link(String(feature.properties['NOMGEO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Densidad de Unidades Económicas</th>\
+                        <td>' + (feature.properties['Den_ue'] !== null ? autolinker.link(String(feature.properties['Den_ue']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_DensidaddeUnidadesEconmicas_1_0(feature) {
+            if (feature.properties['Den_ue'] >= 0.572000 && feature.properties['Den_ue'] <= 2.077000 ) {
+                return {
+                pane: 'pane_DensidaddeUnidadesEconmicas_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(247,251,255,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_ue'] >= 2.077000 && feature.properties['Den_ue'] <= 5.078000 ) {
+                return {
+                pane: 'pane_DensidaddeUnidadesEconmicas_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(200,220,240,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_ue'] >= 5.078000 && feature.properties['Den_ue'] <= 12.691000 ) {
+                return {
+                pane: 'pane_DensidaddeUnidadesEconmicas_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(115,178,216,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_ue'] >= 12.691000 && feature.properties['Den_ue'] <= 36.539000 ) {
+                return {
+                pane: 'pane_DensidaddeUnidadesEconmicas_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(41,121,185,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_ue'] >= 36.539000 && feature.properties['Den_ue'] <= 310.246000 ) {
+                return {
+                pane: 'pane_DensidaddeUnidadesEconmicas_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(8,48,107,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_DensidaddeUnidadesEconmicas_1');
+        map.getPane('pane_DensidaddeUnidadesEconmicas_1').style.zIndex = 401;
+        map.getPane('pane_DensidaddeUnidadesEconmicas_1').style['mix-blend-mode'] = 'normal';
+        var layer_DensidaddeUnidadesEconmicas_1 = new L.geoJson(json_DensidaddeUnidadesEconmicas_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_DensidaddeUnidadesEconmicas_1',
+            layerName: 'layer_DensidaddeUnidadesEconmicas_1',
+            pane: 'pane_DensidaddeUnidadesEconmicas_1',
+            onEachFeature: pop_DensidaddeUnidadesEconmicas_1,
+            style: style_DensidaddeUnidadesEconmicas_1_0,
+        });
+        bounds_group.addLayer(layer_DensidaddeUnidadesEconmicas_1);
+        map.addLayer(layer_DensidaddeUnidadesEconmicas_1);
+        function pop_DensidadCarretera_2(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">Nombre</th>\
+                        <td>' + (feature.properties['NOMGEO'] !== null ? autolinker.link(String(feature.properties['NOMGEO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Densidad Carretera</th>\
+                        <td>' + (feature.properties['Den_carr'] !== null ? autolinker.link(String(feature.properties['Den_carr']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_DensidadCarretera_2_0(feature) {
+            if (feature.properties['Den_carr'] >= 0.035000 && feature.properties['Den_carr'] <= 0.103000 ) {
+                return {
+                pane: 'pane_DensidadCarretera_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(247,251,255,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_carr'] >= 0.103000 && feature.properties['Den_carr'] <= 0.187000 ) {
+                return {
+                pane: 'pane_DensidadCarretera_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(200,220,240,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_carr'] >= 0.187000 && feature.properties['Den_carr'] <= 0.284000 ) {
+                return {
+                pane: 'pane_DensidadCarretera_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(115,178,216,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_carr'] >= 0.284000 && feature.properties['Den_carr'] <= 0.392000 ) {
+                return {
+                pane: 'pane_DensidadCarretera_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(41,121,185,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Den_carr'] >= 0.392000 && feature.properties['Den_carr'] <= 0.596000 ) {
+                return {
+                pane: 'pane_DensidadCarretera_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(8,48,107,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_DensidadCarretera_2');
+        map.getPane('pane_DensidadCarretera_2').style.zIndex = 402;
+        map.getPane('pane_DensidadCarretera_2').style['mix-blend-mode'] = 'normal';
+        var layer_DensidadCarretera_2 = new L.geoJson(json_DensidadCarretera_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_DensidadCarretera_2',
+            layerName: 'layer_DensidadCarretera_2',
+            pane: 'pane_DensidadCarretera_2',
+            onEachFeature: pop_DensidadCarretera_2,
+            style: style_DensidadCarretera_2_0,
+        });
+        bounds_group.addLayer(layer_DensidadCarretera_2);
+        map.addLayer(layer_DensidadCarretera_2);
+        map.createPane('pane_Aptituddelterreno_3');
+        map.getPane('pane_Aptituddelterreno_3').style.zIndex = 403;
+        var img_Aptituddelterreno_3 = 'data/Aptituddelterreno_3.png';
+        var img_bounds_Aptituddelterreno_3 = [[21.572510399048813,-102.95636821450935],[22.487929807136332,-101.66654490698907]];
+        var layer_Aptituddelterreno_3 = new L.imageOverlay(img_Aptituddelterreno_3,
+                                              img_bounds_Aptituddelterreno_3,
+                                              {pane: 'pane_Aptituddelterreno_3'});
+        bounds_group.addLayer(layer_Aptituddelterreno_3);
+        map.addLayer(layer_Aptituddelterreno_3);
+        function pop_Ruta_4(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['arcid'] !== null ? autolinker.link(String(feature.properties['arcid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['grid_code'] !== null ? autolinker.link(String(feature.properties['grid_code']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['from_node'] !== null ? autolinker.link(String(feature.properties['from_node']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['to_node'] !== null ? autolinker.link(String(feature.properties['to_node']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Shape_Leng'] !== null ? autolinker.link(String(feature.properties['Shape_Leng']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Ruta_4_0(feature) {
+            switch(String(feature.properties['fid'])) {
+                case '1':
+                    return {
+                pane: 'pane_Ruta_4',
+                opacity: 1,
+                color: 'rgba(33,33,208,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 3.0,
+                fillOpacity: 0,
+                interactive: false,
+            }
+                    break;
+                case '2':
+                    return {
+                pane: 'pane_Ruta_4',
+                opacity: 1,
+                color: 'rgba(210,210,35,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 3.0,
+                fillOpacity: 0,
+                interactive: false,
+            }
+                    break;
+                case '3':
+                    return {
+                pane: 'pane_Ruta_4',
+                opacity: 1,
+                color: 'rgba(229,137,183,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 3.0,
+                fillOpacity: 0,
+                interactive: false,
+            }
+                    break;
+            }
+        }
+        function style_Ruta_4_1(feature) {
+            switch(String(feature.properties['fid'])) {
+                case '1':
+                    return {
+                pane: 'pane_Ruta_4',
+                interactive: false,
+            }
+                    break;
+                case '2':
+                    return {
+                pane: 'pane_Ruta_4',
+                interactive: false,
+            }
+                    break;
+                case '3':
+                    return {
+                pane: 'pane_Ruta_4',
+                interactive: false,
+            }
+                    break;
+            }
+        }
+        function style_Ruta_4_2(feature) {
+            switch(String(feature.properties['fid'])) {
+                case '1':
+                    return {
+                pane: 'pane_Ruta_4',
+                interactive: false,
+            }
+                    break;
+                case '2':
+                    return {
+                pane: 'pane_Ruta_4',
+                interactive: false,
+            }
+                    break;
+                case '3':
+                    return {
+                pane: 'pane_Ruta_4',
+                interactive: false,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Ruta_4');
+        map.getPane('pane_Ruta_4').style.zIndex = 404;
+        map.getPane('pane_Ruta_4').style['mix-blend-mode'] = 'normal';
+        var layer_Ruta_4 = new L.geoJson.multiStyle(json_Ruta_4, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_Ruta_4',
+            layerName: 'layer_Ruta_4',
+            pane: 'pane_Ruta_4',
+            onEachFeature: pop_Ruta_4,
+            styles: [style_Ruta_4_0,style_Ruta_4_1,style_Ruta_4_2,]
+        });
+        bounds_group.addLayer(layer_Ruta_4);
+        map.addLayer(layer_Ruta_4);
+        function pop_PuntodeOrigen_5(feature, layer) {
+            var popupContent = '<table>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_PuntodeOrigen_5_0() {
+            return {
+                pane: 'pane_PuntodeOrigen_5',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(183,72,75,1.0)',
+                interactive: false,
+            }
+        }
+        map.createPane('pane_PuntodeOrigen_5');
+        map.getPane('pane_PuntodeOrigen_5').style.zIndex = 405;
+        map.getPane('pane_PuntodeOrigen_5').style['mix-blend-mode'] = 'normal';
+        var layer_PuntodeOrigen_5 = new L.geoJson(json_PuntodeOrigen_5, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_PuntodeOrigen_5',
+            layerName: 'layer_PuntodeOrigen_5',
+            pane: 'pane_PuntodeOrigen_5',
+            onEachFeature: pop_PuntodeOrigen_5,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_PuntodeOrigen_5_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_PuntodeOrigen_5);
+        map.addLayer(layer_PuntodeOrigen_5);
+        function pop_PuntosdeDestino_6(feature, layer) {
+            var popupContent = '<table>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_PuntosdeDestino_6_0() {
+            return {
+                pane: 'pane_PuntosdeDestino_6',
+                radius: 6.4,
+                opacity: 1,
+                color: 'rgba(0,0,0,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,255,255,1.0)',
+                interactive: false,
+            }
+        }
+        function style_PuntosdeDestino_6_1() {
+            return {
+                pane: 'pane_PuntosdeDestino_6',
+                radius: 1.4,
+                opacity: 1,
+                color: 'rgba(0,0,0,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,0,0,1.0)',
+                interactive: false,
+            }
+        }
+        map.createPane('pane_PuntosdeDestino_6');
+        map.getPane('pane_PuntosdeDestino_6').style.zIndex = 406;
+        map.getPane('pane_PuntosdeDestino_6').style['mix-blend-mode'] = 'normal';
+        var layer_PuntosdeDestino_6 = new L.geoJson.multiStyle(json_PuntosdeDestino_6, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_PuntosdeDestino_6',
+            layerName: 'layer_PuntosdeDestino_6',
+            pane: 'pane_PuntosdeDestino_6',
+            onEachFeature: pop_PuntosdeDestino_6,
+            pointToLayers: [function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_PuntosdeDestino_6_0(feature));
+            },function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_PuntosdeDestino_6_1(feature));
+            },
+        ]});
+        bounds_group.addLayer(layer_PuntosdeDestino_6);
+        map.addLayer(layer_PuntosdeDestino_6);
+        function pop_RedNacionaldeCaminos_7(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">PEAJE</th>\
+                        <td>' + (feature.properties['PEAJE'] !== null ? autolinker.link(String(feature.properties['PEAJE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">ADMINISTRA</th>\
+                        <td>' + (feature.properties['ADMINISTRA'] !== null ? autolinker.link(String(feature.properties['ADMINISTRA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Longitud km</th>\
+                        <td>' + (feature.properties['Longitud km'] !== null ? autolinker.link(String(feature.properties['Longitud km']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+        function style_RedNacionaldeCaminos_7_0(feature) {
+            var context = {
+                feature: feature,
+                variables: {}
+            };
+            // Start of if blocks and style check logic
+            if (exp_RedNacionaldeCaminos_7rule0_eval_expression(context)) {
+                  return {
+                pane: 'pane_RedNacionaldeCaminos_7',
+                opacity: 1,
+                color: 'rgba(168,0,0,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 1.0,
+                fillOpacity: 0,
+                interactive: true,
+            };
+                }
+                else if (exp_RedNacionaldeCaminos_7rule1_eval_expression(context)) {
+                  return {
+                pane: 'pane_RedNacionaldeCaminos_7',
+                opacity: 1,
+                color: 'rgba(56,168,0,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 1.0,
+                fillOpacity: 0,
+                interactive: true,
+            };
+                }
+                else if (exp_RedNacionaldeCaminos_7rule2_eval_expression(context)) {
+                  return {
+                pane: 'pane_RedNacionaldeCaminos_7',
+                opacity: 1,
+                color: 'rgba(255,127,127,1.0)',
+                dashArray: '',
+                lineCap: 'round',
+                lineJoin: 'round',
+                weight: 3.0,
+                fillOpacity: 0,
+                interactive: true,
+            };
+                }
+                else if (exp_RedNacionaldeCaminos_7rule3_eval_expression(context)) {
+                  return {
+                pane: 'pane_RedNacionaldeCaminos_7',
+                opacity: 1,
+                color: 'rgba(255,127,127,1.0)',
+                dashArray: '4.0,2.0',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 1.0,
+                fillOpacity: 0,
+                interactive: true,
+            };
+                }
+            else {
+                return {fill: false, stroke: false};
+            }
+        }
+        map.createPane('pane_RedNacionaldeCaminos_7');
+        map.getPane('pane_RedNacionaldeCaminos_7').style.zIndex = 407;
+        map.getPane('pane_RedNacionaldeCaminos_7').style['mix-blend-mode'] = 'normal';
+        var layer_RedNacionaldeCaminos_7 = new L.geoJson(json_RedNacionaldeCaminos_7, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_RedNacionaldeCaminos_7',
+            layerName: 'layer_RedNacionaldeCaminos_7',
+            pane: 'pane_RedNacionaldeCaminos_7',
+            onEachFeature: pop_RedNacionaldeCaminos_7,
+            style: style_RedNacionaldeCaminos_7_0,
+        });
+        bounds_group.addLayer(layer_RedNacionaldeCaminos_7);
+        map.addLayer(layer_RedNacionaldeCaminos_7);
+        var overlaysTree = [
+            {label: 'Red Nacional de Caminos<br /><table><tr><td style="text-align: center;"><img src="legend/RedNacionaldeCaminos_7_Estataldecuota0.png" /></td><td>Estatal de cuota</td></tr><tr><td style="text-align: center;"><img src="legend/RedNacionaldeCaminos_7_Estatallibre1.png" /></td><td>Estatal libre</td></tr><tr><td style="text-align: center;"><img src="legend/RedNacionaldeCaminos_7_Federaldecuota2.png" /></td><td>Federal de cuota</td></tr><tr><td style="text-align: center;"><img src="legend/RedNacionaldeCaminos_7_Federallibre3.png" /></td><td>Federal libre</td></tr></table>', layer: layer_RedNacionaldeCaminos_7},
+            {label: '<img src="legend/PuntosdeDestino_6.png" /> Puntos de Destino', layer: layer_PuntosdeDestino_6},
+            {label: '<img src="legend/PuntodeOrigen_5.png" /> Punto de Origen', layer: layer_PuntodeOrigen_5},
+            {label: 'Ruta<br /><table><tr><td style="text-align: center;"><img src="legend/Ruta_4_10.png" /></td><td>1</td></tr><tr><td style="text-align: center;"><img src="legend/Ruta_4_21.png" /></td><td>2</td></tr><tr><td style="text-align: center;"><img src="legend/Ruta_4_32.png" /></td><td>3</td></tr></table>', layer: layer_Ruta_4},
+            {label: "Aptitud del terreno", layer: layer_Aptituddelterreno_3},
+            {label: 'Densidad Carretera<br /><table><tr><td style="text-align: center;"><img src="legend/DensidadCarretera_2_003501030.png" /></td><td>0.035 - 0.103</td></tr><tr><td style="text-align: center;"><img src="legend/DensidadCarretera_2_010301871.png" /></td><td>0.103 - 0.187</td></tr><tr><td style="text-align: center;"><img src="legend/DensidadCarretera_2_018702842.png" /></td><td>0.187 - 0.284</td></tr><tr><td style="text-align: center;"><img src="legend/DensidadCarretera_2_028403923.png" /></td><td>0.284 - 0.392</td></tr><tr><td style="text-align: center;"><img src="legend/DensidadCarretera_2_039205964.png" /></td><td>0.392 - 0.596</td></tr></table>', layer: layer_DensidadCarretera_2},
+            {label: 'Densidad de Unidades Económicas<br /><table><tr><td style="text-align: center;"><img src="legend/DensidaddeUnidadesEconmicas_1_06210.png" /></td><td>0.6 - 2.1</td></tr><tr><td style="text-align: center;"><img src="legend/DensidaddeUnidadesEconmicas_1_21511.png" /></td><td>2.1 - 5.1</td></tr><tr><td style="text-align: center;"><img src="legend/DensidaddeUnidadesEconmicas_1_511272.png" /></td><td>5.1 - 12.7</td></tr><tr><td style="text-align: center;"><img src="legend/DensidaddeUnidadesEconmicas_1_1273653.png" /></td><td>12.7 - 36.5</td></tr><tr><td style="text-align: center;"><img src="legend/DensidaddeUnidadesEconmicas_1_36531024.png" /></td><td>36.5 - 310.2</td></tr></table>', layer: layer_DensidaddeUnidadesEconmicas_1},
+            {label: "esri terrain", layer: layer_esriterrain_0, radioGroup: 'bm' },]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        L.ImageOverlay.include({
+            getBounds: function () {
+                return this._bounds;
+            }
+        });
+        </script>        
+    </body>
+</html>

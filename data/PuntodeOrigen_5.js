@@ -1,0 +1,1 @@
+var json_PuntodeOrigen_5 = {"type":"FeatureCollection","name":"PuntodeOrigen_5","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:OGC:1.3:CRS84"}},"features":[{"type":"Feature","properties":{"fid":"1","Descripcio":null},"geometry":{"type":"Point","coordinates":[-102.295943154902346,21.878432657350864]}}]}
